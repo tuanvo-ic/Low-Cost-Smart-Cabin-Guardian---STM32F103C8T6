@@ -1,244 +1,450 @@
-# Giám sát khoang xe – STM32F103C8T6
+# Low-Cost Smart Cabin Guardian
 
-Firmware giám sát ghế sau trên Blue Pill. Thiết kế mới dùng **PA2 làm nút LOCK/UNLOCK duy nhất**, **PA5 là nút xác nhận đã kiểm tra ghế sau (chỉ xác nhận, không đụng tới khóa xe)**, **PB9 làm cảm biến cửa sau**, không còn Hall và không còn trạng thái `WAIT_MAGNET`.
+### A Low-Cost Multi-Sensor System for Child and Pet Left-Behind Detection in Vehicles
 
-## Sơ đồ chân
+<p align="center">
+  <img src="./images/project_overview.png" alt="Low-Cost Smart Cabin Guardian - Vehicle Cutaway Concept" width="100%">
+</p>
 
-| Chân | Chức năng | Cấu hình |
+<p align="center">
+  <strong>Detect · Monitor · Alert</strong><br>
+  An embedded safety monitoring prototype based on STM32F103C8T6.
+</p>
+
+---
+
+## 1. Project Overview
+
+**Low-Cost Smart Cabin Guardian** is a low-cost embedded system designed to monitor the rear cabin of a vehicle and provide alerts when a potentially hazardous occupant or heated object remains inside after the vehicle has been parked and locked.
+
+The system uses an STM32F103C8T6 microcontroller and multiple low-cost sensors to monitor:
+
+- Rear-seat object presence.
+- Motion inside the rear cabin.
+- Temperature differences between the seat and cabin environment.
+- Cabin temperature.
+- Rear-door status.
+- Driver-seat occupancy.
+
+The system combines sensor evidence to determine different alert levels and provides feedback through an LCD, LEDs, a buzzer, and Bluetooth communication.
+
+The current implementation is a hardware-oriented prototype intended for embedded systems development and demonstration.
+
+## 2. Main Features
+
+- **Multi-sensor monitoring:** Combines IR, PIR, DHT11, and DS18B20 sensors.
+- **Trip-sequence verification:** Monitoring is enabled only after an ENGINE ON → ENGINE OFF → LOCK sequence.
+- **Rear-door monitoring:** Detects rear-door opening and closing events.
+- **Multi-level alerts:** Uses different sensor combinations to generate warning levels.
+- **Cabin overheating detection:** Monitors high cabin temperature independently from the main heated-object detection logic.
+- **Bluetooth notification:** Sends warning messages to a mobile phone through HC-06.
+- **Local notification:** Uses a 16×2 LCD, three status LEDs, and a buzzer.
+- **Non-blocking timing:** Uses HAL_GetTick()-based timing for monitoring delays and warning intervals.
+
+## 3. Hardware Components
+
+| Component | Function |
+|---|---|
+| STM32F103C8T6 (Blue Pill) | Main controller |
+| IR1 | Driver-seat occupancy detection |
+| IR2 | Rear-seat object detection |
+| PIR | Rear-cabin motion detection |
+| DS18B20 | Rear-seat temperature measurement |
+| DHT11 | Cabin temperature and humidity measurement |
+| Rear-door switch / Reed switch | Rear-door status detection |
+| HC-06 | Bluetooth communication |
+| LCD 16×2 I²C | System status and warning display |
+| Servo motor | Door-lock mechanism demonstration |
+| LEDs | System status indication |
+| Buzzer | Audible warning |
+
+## 4. System Architecture
+
+The system is organized into four functional stages:
+
+1. **Input acquisition:** Sensors monitor the driver seat, rear seat, cabin temperature, and rear-door status.
+2. **Data processing:** STM32F103C8T6 processes sensor signals and evaluates operating conditions.
+3. **Decision logic:** The firmware determines monitoring states and warning levels.
+4. **Output notification:** The LCD, LEDs, buzzer, and Bluetooth module provide system feedback.
+
+### Sensor roles
+
+| Sensor | Detection role |
+|---|---|
+| IR1 | Determines whether the driver seat is occupied |
+| IR2 | Detects an object on the rear seat |
+| PIR | Detects new motion events in the rear cabin |
+| DS18B20 | Measures rear-seat temperature |
+| DHT11 | Measures cabin temperature and humidity |
+| PB9 door switch | Detects rear-door opening and closing |
+
+## 5. Pin Configuration
+
+The following pin assignment corresponds to the current firmware implementation.
+
+| STM32 Pin | Component | Configuration |
 |---|---|---|
-| PA0 | DATA DS18B20 đo nhiệt ghế | Open drain, trở kéo ngoài 4,7 kΩ lên 3,3 V |
-| PA2 | Nút LOCK/UNLOCK (toggle) | Input pull up, nhấn nối GND |
-| PA4 | Nút ENGINE ON/OFF | Input pull up, nhấn nối GND |
-| PA5 | Nút xác nhận đã kiểm tra ghế sau | Input pull up, nhấn nối GND |
-| PA6 | Servo chốt cửa (chân tín hiệu) | TIM3_CH1 PWM 50 Hz |
-| PA7 | DATA DHT11 đo nhiệt môi trường | Open drain, trở kéo lên 3,3 V |
-| PA9 / PA10 | USART1 TX / RX | USB–UART 115200, 8N1, log |
-| PB0 | IR1 – ghế tài xế | Input pull up, LOW = thấy vật |
-| PB1 | PIR – ghế sau | Input pull down, HIGH = chuyển động |
-| PB4 | IR2 – ghế sau | Input pull up, LOW = thấy vật |
-| PB6 / PB7 | LCD 16×2 I²C SCL / SDA | I2C1, 100 kHz |
-| PB9 | Công tắc cửa sau (hành trình/reed) | Input pull up; mặc định HIGH = cửa mở |
-| PB10 / PB11 | USART3 TX / RX nối HC-06 (TX → RXD của HC-06, RX ← TXD của HC-06) | 9600, 8N1; chỉ dùng chiều gửi lên điện thoại |
-| PB12 / PB13 / PB14 | LED xanh / vàng / đỏ | Output, HIGH = sáng |
-| PB15 | Còi | Output, HIGH = bật |
-| PC13 | LED heartbeat trên board | Output |
+| PA0 | DS18B20 DATA | Open-drain, external 4.7 kΩ pull-up to 3.3 V |
+| PA2 | LOCK/UNLOCK button | Input Pull-up |
+| PA4 | ENGINE ON/OFF button | Input Pull-up |
+| PA5 | Rear-seat inspection confirmation button | Input Pull-up |
+| PA6 | Servo signal | TIM3_CH1, 50 Hz PWM |
+| PA7 | DHT11 DATA | Open-drain, pull-up to 3.3 V |
+| PA9 / PA10 | USART1 TX/RX | USB-UART, 115200 baud |
+| PB0 | IR1 | Input Pull-up |
+| PB1 | PIR | Input Pull-down |
+| PB4 | IR2 | Input Pull-up |
+| PB6 / PB7 | LCD SCL/SDA | I²C1, 100 kHz |
+| PB9 | Rear-door switch | Input Pull-up |
+| PB10 / PB11 | HC-06 TX/RX interface | USART3, 9600 baud |
+| PB12 | Green LED | Output |
+| PB13 | Yellow LED | Output |
+| PB14 | Red LED | Output |
+| PB15 | Buzzer | Output |
+| PC13 | Heartbeat LED | Output |
 
-PA8 không còn được sử dụng (servo đã chuyển sang PA6/TIM3_CH1). PA5 là nút xác nhận duy nhất; PA2 không bao giờ xác nhận.
+**Important:** PA2 is exclusively used for LOCK/UNLOCK. PA5 is exclusively used to confirm that the rear seat has been checked. These functions are independent.
 
-## Logic vận hành
+## 6. Operating Logic
 
-### 1. ENGINE và LOCK/UNLOCK
+### 6.1 Trip Sequence Verification
 
-- **Trình tự bắt buộc trước khi giám sát:** ENGINE ON → xe chạy một chu kỳ hành trình → ENGINE OFF → LOCK. Chỉ khi đủ trình tự đúng thứ tự này (cờ `SEQ=1` trong log UART) hệ thống mới bắt đầu giám sát và xét cảnh báo vật có nhiệt mức 1/2. Khi xe đang hoạt động (ENGINE ON) hoặc chưa LOCK sau ENGINE OFF, cảnh báo mức 1/2 **không thể** kích hoạt.
-- Mỗi lần nhấn PA4 đổi ENGINE ON ↔ OFF.
-  - **ENGINE ON:** bắt đầu chu kỳ hành trình mới, xóa cờ trình tự, tự UNLOCK nếu xe đang LOCK, dừng MONITORING và xóa cảnh báo đang giữ.
-  - **ENGINE OFF:** hoàn tất chu kỳ (`trip_done`), nhưng chưa giám sát; phải nhấn LOCK sau đó.
-- Nhấn PA2 (LOCK) khi ENGINE đang ON bị bỏ qua (có log `LOCK ignored`).
-- Nhấn LOCK khi chưa có chu kỳ ENGINE ON → OFF: xe vẫn LOCK nhưng **không được arm**, không giám sát (log `NOT armed`).
-- UNLOCK không xóa `trip_done`: LOCK lại sau đó (không cần chạy xe lại) sẽ arm lại. Chỉ ENGINE ON mới xóa `trip_done`. Sau khi MCU khởi động hoặc reset, chưa có chu kỳ nào nên phải ENGINE ON → OFF → LOCK mới giám sát.
-- PA2 toggle thuần túy (không có ACK):
-  - UNLOCK → nhấn → LOCK: bắt đầu cho phép giám sát.
-  - LOCK → nhấn → UNLOCK: dừng giám sát và **xóa cảnh báo đang giữ**.
-- PA5 không còn điều khiển servo và không đổi trạng thái LOCK (xem mục 1b). Servo chỉ được đặt về vị trí mở khi khởi động; mặc định LOCK/UNLOCK **không** làm servo chạy (`LOCK_DRIVES_SERVO = 0` trong `app_config.h`; đặt 1 nếu muốn PA2 đóng/nhả servo).
-- Debounce 30 ms, phát hiện cạnh nhấn; giữ nút không tạo thêm sự kiện.
+The system requires the following sequence before enabling rear-cabin monitoring:
 
-### 1b. Nhắc kiểm tra ghế sau cuối hành trình
-
-- Điều kiện ghi nhận: (i) khi ENGINE đang **OFF**, cửa sau hoàn thành một chu kỳ **mở rồi đóng lại** (mở lại cửa thì chu kỳ và bằng chứng IR2 trước đó bị xóa làm lại); (ii) sau khi cửa đóng ổn định `DOOR_CLOSE_WAIT_MS` (5 giây), IR2 phát hiện vật ít nhất một lần, tính từ lúc đó cho tới khi nhấn ENGINE OFF (gồm cả phần OFF còn lại và toàn bộ hành trình ENGINE ON). Mở/đóng cửa lúc ENGINE ON không được tính. IR2 phát hiện trong 5 giây đầu sau khi đóng cửa không được tính. PIR và DS18B20 **không** tham gia điều kiện này. Mọi bằng chứng được xóa sau mỗi lần ENGINE OFF.
-- Khi nhấn ENGINE OFF mà cả hai điều kiện đều đúng: còi bíp **3 lần** (150 ms bật / chu kỳ 300 ms), LCD hiện `Luu y kiem tra` / `ghe sau` (hai dòng vì câu đầy đủ dài hơn 16 ký tự). Nhắc nhở giữ đến khi nhấn PA5 hoặc ENGINE ON.
-- Nhấn **PA5** (nút xác nhận đã kiểm tra ghế sau, debounce 30 ms): ghi nhận xác nhận, nhắc nhở tắt và bắt đầu bộ đếm **10 giây** (`HAL_GetTick()`, không chặn). Trong 10 giây này giám sát và mọi cảnh báo (mức 1, mức 2, nhiệt khoang) bị hoãn. Hết 10 giây hệ thống chạy lại theo logic hiện có (vẫn cần xe đã LOCK/arm, IR1 trống 2 giây, chờ cửa 5 giây, v.v.). PIR và DS18B20 chỉ tham gia giám sát sau thời gian chờ.
-- PA5 **chỉ xác nhận**: không LOCK/UNLOCK, không arm, không di chuyển servo. Nhấn PA5 khi không có nhắc nhở (hoặc đang trong 10 giây hoãn) bị bỏ qua và chỉ ghi log `PA5 ignored`, không khởi động lại bộ đếm.
-- PA2 **chỉ LOCK/UNLOCK**: LOCK không xác nhận và không khởi động bộ đếm 10 giây. Nếu LOCK khi nhắc nhở chưa được xác nhận thì giám sát chạy theo logic hiện có (nhắc nhở vẫn chờ PA5).
-- ENGINE ON trong lúc đang hoãn sẽ hủy bộ đếm. PA2 UNLOCK vẫn giữ nguyên logic cũ, trong đó có hủy bộ đếm hoãn.
-
-### 2. Điều kiện MONITORING
-
-Chỉ bắt đầu giám sát khi đã hoàn thành trình tự ENGINE ON → ENGINE OFF → LOCK (`seq_armed`) và đồng thời:
-
-1. ENGINE OFF.
-2. Xe LOCK (nhấn sau ENGINE OFF).
-3. IR1 không phát hiện người liên tục 2 giây.
-
-Nếu IR1 còn thấy tài xế, monitoring không bắt đầu và không có cảnh báo ghế sau. Khi ENGINE ON, UNLOCK hoặc IR1 **liên tục thấy tài xế 1,5 giây**, monitoring dừng và toàn bộ bằng chứng IR2/PIR/nhiệt bị xóa. Xung nhiễu IR1 ngắn (50–200 ms) không đủ để dừng monitoring hay xóa cảnh báo; điều kiện vào monitoring vẫn dùng mốc IR1 trống 2 giây.
-
-### 3. Cửa sau PB9 và bộ đếm 5 giây
-
-- Cửa mở: xóa ngay bằng chứng IR2/PIR của chu kỳ trước và hủy bộ đếm chờ.
-- Cửa đóng ổn định: bắt đầu đếm **5 giây**.
-- Trong 5 giây: IR2 và PIR không được cộng điểm. `pir_prev` vẫn được cập nhật liên tục.
-- Hết 5 giây:
-  - IR2 phải phát hiện liên tục **3 giây** mới có điểm.
-  - PIR chỉ có điểm khi có cạnh **LOW → HIGH** mới, sau warm-up 45 giây.
-  - PIR đang HIGH từ trước phải xuống LOW rồi lên HIGH lại.
-- Nếu MCU khởi động khi cửa đã đóng, firmware coi đó là sự kiện đóng và bắt đầu đếm 5 giây ngay.
-- Warm-up PIR 45 giây tính từ lúc MCU khởi động, chạy **song song** với 5 giây chờ cửa, không cộng dồn.
-- Việc lấy mẫu nhiệt độ chạy độc lập, không bị trì hoãn bởi bộ đếm cửa.
-- Nếu cửa sau mở liên tục quá **60 giây** trong MONITORING: LCD dòng 2 hiện `CUA SAU MO LAU`, còi bíp ngắn 120 ms mỗi 10 giây, UART ghi một lần. Đây chỉ là nhắc nhở ưu tiên thấp, không cộng điểm IR2/PIR và không thay thế cảnh báo vật có nhiệt/nhiệt khoang.
-
-Mức cửa mặc định trong `app_config.h`:
-
-```c
-#define DOOR_OPEN_LEVEL GPIO_PIN_SET     /* HIGH = cửa mở */
-#define DOOR_GPIO_PULL   GPIO_PULLUP
+```text
+ENGINE ON
+    |
+    v
+Vehicle trip cycle
+    |
+    v
+ENGINE OFF
+    |
+    v
+LOCK
+    |
+    v
+Monitoring enabled
 ```
 
-Cách đấu mặc định: công tắc hành trình/reed loại thường mở (NO) nối PB9 xuống GND. Khi cửa đóng, tiếp điểm kín → PB9 = LOW. Khi cửa mở, tiếp điểm hở, pull-up kéo PB9 = HIGH. Nếu module thực tế có cực tính ngược, đo lại và chỉ đổi `DOOR_OPEN_LEVEL`.
+The system does not enable the main monitoring logic while the engine is running or before the vehicle is locked after an engine-off event.
 
-### 4. Nhiệt độ
+Starting the engine again resets the previous trip sequence.
 
-- DHT11 đo nhiệt khoang xe, DS18B20 đo nhiệt ghế.
-- DHT11 chỉ kiểm tra checksum và độ ẩm `0..100 %`; nhiệt độ lấy `data[2]`. Các byte thập phân `data[1]/data[3]` khác 0 không còn bị loại.
-- DS18B20 được gửi lệnh chuyển đổi trước; sau ít nhất 100 ms firmware mới đọc một read-slot để kiểm tra `done`. Đọc kết quả khi done hoặc khi quá timeout 1000 ms; quá timeout được ghi lỗi `ds18b20_error = 3`.
-- Nếu CRC scratchpad sai, firmware đọc lại đúng một lần trước khi báo lỗi.
-- Một cặp mẫu hợp lệ khi cả hai kênh đều hợp lệ. Cặp dùng cho nhánh vật có nhiệt khi `DS18B20 − DHT11 ≥ 3 °C`.
-- Cần **3 cặp mới, hợp lệ, liên tiếp** để có điểm nhiệt. Mẫu lỗi, quá cũ hoặc chênh lệch thấp hơn ngưỡng xóa điểm và đếm lại.
-- Việc lấy mẫu DHT11/DS18B20 tiếp tục khi cửa đang chờ, khi PIR hoạt động và khi cảnh báo nóng bị tạm ngừng.
+### 6.2 Rear-Seat Inspection Reminder
 
-> **Lưu ý sai số:** DHT11 có sai số khoảng ±2 °C, DS18B20 khoảng ±0,5 °C, trong khi ngưỡng chênh lệch là 3 °C. Vì vậy có thể báo giả khi ghế bị phơi nắng hoặc bỏ sót khi chênh lệch thực tế sát ngưỡng. Firmware giữ đúng đặc tả hiện tại (so trực tiếp nhiệt ghế với nhiệt khoang); nếu cần tăng độ ổn định, nên hiệu chuẩn bằng baseline tại thời điểm bắt đầu MONITORING. DHT11 chỉ đo đến khoảng 50 °C nên không phân biệt được 50 °C với nóng hơn.
+The system provides an additional reminder when the following conditions are met:
 
-### 5. Phát hiện vật có nhiệt
+- The engine is OFF.
+- The rear door has completed an opening-and-closing cycle.
+- IR2 has detected an object during the defined evidence collection period.
 
-Điều kiện cảnh báo chính là:
+When both conditions are satisfied, the buzzer sounds three times and the LCD displays:
+
+```text
+Luu y kiem tra
+ghe sau
+```
+
+Pressing PA5 confirms that the rear seat has been checked.
+
+The system then applies a 10-second monitoring holdoff before resuming normal monitoring.
+
+### 6.3 Monitoring Conditions
+
+Monitoring starts only when all the following conditions are satisfied:
+
+- The trip sequence has been completed.
+- The engine is OFF.
+- The vehicle is LOCKED.
+- IR1 continuously indicates an empty driver seat for 2 seconds.
+
+If the driver returns and IR1 detects occupancy continuously for 1.5 seconds, monitoring stops and the accumulated rear-seat evidence is cleared.
+
+### 6.4 Rear-Door Monitoring
+
+The rear-door switch is connected to PB9.
+
+When the rear door opens:
+
+- Previous IR2/PIR evidence is cleared.
+- The door-close waiting timer is cancelled.
+
+After the door closes, the system waits 5 seconds before accepting new IR2 and PIR evidence.
+
+Additional sensor conditions:
+
+- IR2 must continuously detect an object for 3 seconds.
+- PIR must generate a new LOW-to-HIGH transition.
+- PIR has a 45-second startup warm-up period.
+
+If the rear door remains open for more than 60 seconds during monitoring, the system displays a low-priority reminder and periodically activates the buzzer.
+
+## 7. Multi-Level Alert System
+
+The main heated-object detection logic uses the following sensor combination:
 
 ```text
 IR2 && (PIR || TEMP)
 ```
 
-| Bằng chứng | Điều kiện |
-|---|---|
-| IR2 | Thấy vật liên tục 3 giây sau thời gian chờ cửa 5 giây |
-| PIR | Cạnh LOW → HIGH mới, sau warm-up 45 giây và sau thời gian chờ cửa |
-| TEMP | 3 cặp mẫu mới hợp lệ, `nhiệt ghế − nhiệt khoang ≥ 3 °C` |
+Where:
 
-- `IR2 + PIR` hoặc `IR2 + TEMP`: **cảnh báo mức 1**. Mức 1 **chỉ gửi thông báo Bluetooth tới điện thoại** (mục 6b), không bật LED đỏ, còi hay LCD cảnh báo.
-- `IR2 + PIR + TEMP`: **cảnh báo mức 2**.
-- Đang mức 1 mà xuất hiện thêm bằng chứng để đủ cả ba: nâng lên mức 2.
-- Trong cùng một chu kỳ MONITORING, cảnh báo không tự hạ mức.
-- Chỉ có `PIR + TEMP` mà không có IR2: không kích hoạt cảnh báo chính.
-- Khi MONITORING kết thúc (UNLOCK, ENGINE ON hoặc IR1 thấy tài xế liên tục 1,5 giây), cảnh báo vật có nhiệt được xóa để chu kỳ mới bắt đầu sạch.
-- PA2 chỉ là LOCK/UNLOCK; PA5 chỉ là nút xác nhận đã kiểm tra ghế sau (không phải ACK cảnh báo, không xóa cảnh báo).
+- `IR2`: Rear-seat object detection.
+- `PIR`: New rear-cabin motion evidence.
+- `TEMP`: Valid temperature difference evidence.
 
-### 6. Cảnh báo nhiệt độ khoang cao
+### Alert Level 1 (L1)
 
-Nhánh này độc lập với PIR/nhiệt ghế và nhánh vật nóng L1/L2, nhưng **vẫn cần điều kiện IR2**:
-
-- Kích hoạt khi DHT11 có **3 mẫu liên tiếp ≥ 45 °C trong lúc IR2 có bằng chứng** (`ir_point`: IR2 phát hiện liên tục ≥ 3 giây, cửa đã đóng và hết 5 giây chờ). Mẫu nào không có IR2 hoặc < 45 °C thì bộ đếm 3 mẫu bắt đầu lại từ 0.
-- Đã kích hoạt thì giữ chốt: IR2 chớp tắt không làm tắt cảnh báo.
-- Xóa khi DHT11 **≤ 42 °C** (giữ trạng thái trong khoảng 42–45 °C), hoặc khi MONITORING kết thúc / UNLOCK.
-- Chỉ đánh giá khi MONITORING và `driver_present=0` (IR1 chưa thấy tài xế đủ 1,5 giây).
-- Khi IR1 thấy tài xế liên tục 1,5 giây hoặc MONITORING kết thúc, nhánh nóng tạm ngừng, bộ đếm 3 mẫu bị xóa. DHT11 vẫn được lấy mẫu; nhiễu IR1 ngắn không xóa cảnh báo.
-- Khi MONITORING bắt đầu lại, chỉ 3 mẫu mới hợp lệ mới có thể kích hoạt lại.
-
-### 6b. Bluetooth HC-06 (thông báo mức 1)
-
-- Đấu nối: HC-06 VCC → 5 V (hoặc 3,3 V tùy module), GND chung; **HC-06 RXD ← PB10 (USART3_TX)**, HC-06 TXD → PB11 (USART3_RX, hiện chưa dùng). HC-06 mặc định 9600, 8N1, tên thường là `HC-06`, mã ghép đôi `1234` hoặc `0000`. Cấu hình baud là `BT_BAUD` trong `app_config.h`.
-- Phía điện thoại: ghép đôi HC-06 rồi mở ứng dụng terminal Bluetooth cổ điển (SPP, ví dụ Serial Bluetooth Terminal) để nhận chữ.
-- Nội dung: một dòng văn bản khi hệ thống **vào** mức 1, ví dụ `CANH BAO L1: co vat nong o ghe sau (IR2+PIR)` hoặc `(IR2+TEMP)`, kết thúc bằng `\r\n`. Mức 1 chỉ gửi một lần cho mỗi đợt cảnh báo (giữ nguyên hoặc nâng lên mức 2 không gửi lại mức 1). Sau khi cảnh báo bị xóa (UNLOCK, ENGINE ON, dừng giám sát) và mức 1 xảy ra lần nữa thì gửi lại.
-- **L2** (`CANH BAO L2: vat nong o ghe sau (IR2+PIR+TEMP)`): gửi ngay khi vào mức 2, rồi **lặp lại mỗi 5 giây** (`BT_L2_REPEAT_MS`) cho đến khi cảnh báo bị xóa.
-- **L3** (nhiệt khoang cao, `CANH BAO L3: nhiet do khoang cao 46.3C`, kèm nhiệt độ DHT11 hiện tại): gửi ngay khi vào L3, rồi **lặp lại mỗi 2 giây** (`BT_L3_REPEAT_MS`) cho đến khi L3 tắt.
-- Mức càng cao tin càng dồn dập: L1 một lần, L2 mỗi 5 giây, L3 mỗi 2 giây. L2 và L3 vẫn giữ nguyên đầu ra tại chỗ (LED, còi, LCD) như cũ; Bluetooth chỉ thêm vào, không thay đổi logic cảnh báo.
-- Mỗi tin gửi cũng được ghi trên UART1 (`BT sent: ...`). Gửi bằng `HAL_UART_Transmit` có timeout 100 ms, chặn khoảng 50 ms mỗi tin ở 9600 baud (L3 lặp mỗi 2 giây nên chiếm khoảng 2,5 % thời gian).
-
-### 7. LCD, LED, còi và thứ tự ưu tiên
-
-Hai nhánh cảnh báo có cờ trạng thái riêng. Hàm `outputs_update_alarm()` trong `outputs.c` là nơi duy nhất tổng hợp và điều khiển LED/còi; LCD dùng cùng một hàm phân giải ưu tiên.
-
-Thứ tự ưu tiên đầu ra:
-
-1. Cảnh báo nhiệt độ khoang cao.
-2. Cảnh báo vật có nhiệt mức 2.
-3. Cảnh báo vật có nhiệt mức 1: không có đầu ra tại chỗ (chỉ gửi Bluetooth), nên không nằm trong thứ tự ưu tiên LED/còi/LCD.
-4. Cửa sau mở quá lâu (nhắc nhở, không phải cảnh báo vật có nhiệt).
-5. Monitoring bình thường.
-
-LCD dòng 1: `T=25.0C XE:OFF` (hoặc `T=--.-C` khi DHT11 lỗi). Thêm hậu tố `!S` khi `seat_valid=0` và `!D` khi `temp_valid=0`; nếu cả hai lỗi, dòng 1 tự rút gọn bỏ nhãn `XE:` để luôn không quá 16 ký tự, ví dụ `T=--.-C OFF!S!D`.
-
-LCD dòng 2 (cảnh báo luôn ưu tiên cao nhất, rồi đến các trạng thái bên dưới theo thứ tự từ trên xuống):
-
-| Điều kiện | LCD | Bộ đếm |
-|---|---|---|
-| Nhiệt độ khoang cao | Dòng 2 `NHIET DO CAO` | Không |
-| Vật có nhiệt mức 2 | Dòng 2 `VAT NHIET MUC 2` | Không |
-| Monitoring, cửa sau mở quá 60 giây | Dòng 2 `CUA SAU MO LAU` | Không |
-| Đã nhấn PA5 xác nhận, đang hoãn 10 giây | Dòng 1 `Da xac nhan kiem`, dòng 2 `tra ghe sau` | Đếm ngược 10 → 00 |
-| Cuối hành trình có nhắc nhở (chờ PA5) | Dòng 1 `Luu y kiem tra`, dòng 2 `ghe sau` | Không |
-| Vừa hết 10 giây hoãn (hiện 3 giây) | Dòng 1 `Da het thoi gian`, dòng 2 `dung do` | Không |
-| Vừa bắt đầu giám sát (hiện 3 giây) | Dòng 1 `Bat dau giam sat`, dòng 2 `va canh bao` | Không |
-| Cửa sau đang mở | Dòng 2 `CUA SAU DA MO` | Không |
-| Cửa sau vừa đóng, đang chờ ổn định | Dòng 2 `CUA DA DONG` | Đếm ngược 5 → 00 |
-| Monitoring bình thường | Dòng 2 `DANG GIAM SAT` | Không |
-| Còn lại | Dòng 2 `SAN SANG` | Không |
-
-- **Bộ đếm giây:** 2 chữ số cố định ở cột 15–16 của dòng 2 (cột 14–15 theo chỉ số 0), chỉ hiện khi có bộ đếm đang chạy; các trạng thái khác để trống. Cảnh báo không dùng bộ đếm nên giữ nguyên toàn bộ độ rộng.
-- Các thông báo `Da het thoi gian dung do` và `Bat dau giam sat va canh bao` chỉ để hiển thị (`LCD_BANNER_MS = 3000`), không ảnh hưởng logic; bị xóa khi ENGINE ON, UNLOCK hoặc dừng giám sát.
-- LCD cập nhật mỗi 1 giây nên trạng thái và bộ đếm có thể trễ tối đa khoảng 1 giây so với sự kiện thật. Nhật ký UART vẫn ghi đúng thời điểm.
-
-- Cảnh báo vật có nhiệt mức 1: **không** có LED đỏ, còi hay chữ LCD; LED/LCD giữ như đang monitoring (LED vàng, `DANG GIAM SAT`). Chỉ gửi một dòng văn bản qua HC-06 khi vào mức 1.
-- Cảnh báo vật có nhiệt mức 2: LED đỏ sáng liên tục, còi bíp nhanh hơn 120 ms mỗi 250 ms.
-- Cảnh báo nhiệt độ cao: LED đỏ nhấp nháy 250 ms, còi kêu liên tục.
-- Cửa sau mở quá lâu: LED vàng như monitoring, còi bíp ngắn 120 ms mỗi 10 giây.
-- Khi cảnh báo nóng và cảnh báo vật có nhiệt cùng lúc, đầu ra ưu tiên cảnh báo nóng nhưng cờ của cảnh báo vật có nhiệt vẫn giữ nguyên. Khi cảnh báo nóng kết thúc, đầu ra tự chuyển về mức vật có nhiệt còn hiệu lực. Cảnh báo vật có nhiệt luôn đè nhắc nhở cửa mở lâu.
-- UART ghi sự kiện riêng cho từng nhánh: `ALERT HEAT L1`, `ALERT HEAT L2`, `ALERT CABIN HOT` và `CABIN HOT clear`.
-
-## Cấu hình thời gian
-
-Chỉnh trong `Core/Inc/app_config.h`:
-
-- `DOOR_CLOSE_WAIT_MS = 5000`
-- `REMINDER_BEEP_COUNT = 3`, `REMINDER_BEEP_PERIOD_MS = 300`, `REMINDER_BEEP_ON_MS = 150`
-- `CHECK_HOLDOFF_MS = 10000`
-- `DOOR_OPEN_WARN_MS = 60000`
-- `DOOR_OPEN_WARN_BEEP_PERIOD_MS = 10000`
-- `DRIVER_EMPTY_STABLE_MS = 2000`
-- `DRIVER_RETURN_STABLE_MS = 1500`
-- `IR_REAR_STABLE_MS = 3000`
-- `PIR_WARMUP_MS = 45000`
-- `PIR_HOLD_MS = 8000`
-- `TEMP_SAMPLE_PERIOD_MS = 5000`
-- `TEMP_PAIR_MAX_AGE_MS = 7000`
-- `DS18B20_CONVERT_MS = 100`
-- `DS18B20_TIMEOUT_MS = 1000`
-- `SEAT_DELTA_C = 3.0`
-- `SEAT_DELTA_SUSTAIN_N = 3`
-- `CABIN_HOT_TRIGGER_C = 45.0`
-- `CABIN_HOT_CLEAR_C = 42.0`
-- `CABIN_HOT_SAMPLES = 3`
-- `HOT_LED_BLINK_MS = 250`
-- `BUZZER_PERIOD_MS = 500`, `BUZZER_L2_PERIOD_MS = 250`, `BUZZER_ON_MS = 120`
-- `SERVO_CLOSED_DEG`, `SERVO_OPEN_DEG`, `SERVO_MIN_US = 1000`, `SERVO_SPAN_US = 1000` (cần hiệu chuẩn trên cơ cấu thật)
-
-## UART log
-
-USART1 115200 8N1, một dòng trạng thái mỗi giây:
+Triggered by either:
 
 ```text
-t,ENG,LOCK,SEQ,DOOR,WAIT,MON,IR1,IR2,PIR,PTS,HEAT,APTS,HOT,HOTN,ST,T,SEAT
+IR2 + PIR
 ```
 
-Trong đó `DOOR` = cửa mở, `WAIT` = đang chờ 5 giây, `PTS` = mask 3 bit IR2/PIR/nhiệt hiện tại, `HEAT` = mức cảnh báo vật có nhiệt (0/1/2), `APTS` = mask bằng chứng tại lần đổi mức gần nhất, `HOT` = cảnh báo nóng, `HOTN` = số mẫu nóng liên tiếp, `ST` = NORMAL/MONITORING/WAIT_DOOR/HEAT_L1/HEAT_L2/CABIN_HOT.
+or
 
-## Build bằng STM32CubeIDE
+```text
+IR2 + TEMP
+```
 
-Project được cấu hình để build bằng **STM32CubeMX + STM32CubeIDE**, không dùng Makefile GNU Arm.
+Behavior:
 
-1. Mở project `hethonggiamsat_vxl` trong STM32CubeIDE.
-2. Build cấu hình `Debug` hoặc `Release` bằng **Project → Build Project** (`Ctrl+B`).
-3. Nạp firmware qua ST-Link bằng cấu hình launch có sẵn.
+- Sends one Bluetooth notification when L1 is entered.
+- Does not activate the red LED.
+- Does not activate the buzzer.
+- Does not replace the normal LCD monitoring display.
 
-> **Không bấm Generate Code trong STM32CubeMX.** Các file `Core/Src/main.c`, `Core/Src/stm32f1xx_hal_msp.c` và `Core/Src/stm32f1xx_it.c` đã được viết tay và không có đầy đủ cặp `/* USER CODE BEGIN/END */`. Generate Code có thể ghi đè các file này. Đặc biệt, `HAL_MspInit()` trong `stm32f1xx_hal_msp.c` đang gọi `__HAL_AFIO_REMAP_SWJ_NOJTAG()` để giải phóng PB4 khỏi JTAG; mất file này thì IR2 sẽ không hoạt động. Chỉ mở `.ioc` để tham khảo cấu hình, không tái sinh mã.
+### Alert Level 2 (L2)
 
-File thực thi được tạo trong thư mục build của CubeIDE (`Debug/` hoặc `Release/` tùy cấu hình).
+Triggered when all three conditions are present:
 
-Thư mục `tests/` chỉ chứa test hành vi chạy trên máy tính, không nằm trong build STM32CubeIDE và không cần cho quá trình nạp firmware.
+```text
+IR2 + PIR + TEMP
+```
 
-Chưa nạp và đo trên board thật; mức cảm biến cửa, góc servo, timing cảm biến, độ nhạy PIR, địa chỉ/độ tương phản LCD và ngưỡng nhiệt cần xác nhận bằng phần cứng.
+Behavior:
 
-## Kịch bản demo ngắn
+- Red LED remains ON.
+- Buzzer sounds periodically.
+- LCD displays `VAT NHIET MUC 2`.
+- Bluetooth notification repeats every 5 seconds.
 
-1. Cấp nguồn: ENGINE OFF, UNLOCK, servo ở vị trí mở, LED xanh, LCD `SAN SANG`. Nếu cửa sau đang đóng, bộ đếm 5 giây bắt đầu ngay.
-2. Nhấn PA4 (ENGINE ON), nhấn PA4 lần nữa (ENGINE OFF), rồi nhấn PA2 để LOCK (log `monitoring armed`). Nếu hành trình có mở cửa sau và IR2 thấy vật: còi bíp 3 lần, LCD nhắc kiểm tra ghế sau; nhấn PA5: LCD hiện `Da xac nhan kiem` / `tra ghe sau` kèm bộ đếm 10 → 00, hết giờ hiện `Da het thoi gian` / `dung do`. Rời ghế lái; sau 2 giây IR1 trống, monitoring bắt đầu và LED vàng sáng. LCD hiện `Bat dau giam sat` / `va canh bao` trong 3 giây, sau đó `DANG GIAM SAT`. Mỗi lần đóng cửa, LCD hiện `CUA DA DONG` kèm bộ đếm 5 → 00; mở cửa hiện `CUA SAU DA MO`.
-3. Sau 5 giây, cho IR2 thấy vật liên tục 3 giây: một điểm, còi vẫn im. Thêm cạnh PIR LOW → HIGH (sau warm-up 45 giây) hoặc đủ 3 cặp nhiệt chênh ≥ 3 °C: cảnh báo mức 1, điện thoại nhận `CANH BAO L1: co vat nong o ghe sau (IR2+PIR)` (hoặc `IR2+TEMP`); LED, còi và LCD không đổi.
-4. Khi đã mức 1, bổ sung bằng chứng còn thiếu để đủ IR2 + PIR + TEMP: nâng mức 2, LCD `VAT NHIET MUC 2`.
-5. Để DHT11 ≥ 45 °C trong 3 mẫu: cảnh báo nóng ưu tiên LCD `NHIET DO CAO`, còi liên tục, LED đỏ nhấp nháy. Hạ xuống ≤ 42 °C: cảnh báo nóng tắt, đầu ra quay về trạng thái monitoring bình thường (mức 1 không có đầu ra tại chỗ), hoặc mức 2 nếu còn.
-6. Nhấn PA2 để UNLOCK: monitoring dừng, cả hai nhánh cảnh báo được xóa, LCD trở về `SAN SANG`.
-7. Mở cửa sau rồi đóng lại: bằng chứng IR2/PIR cũ bị xóa và bộ đếm 5 giây chạy lại từ đầu.
+### Alert Level 3 (L3) – Cabin Overheating
+
+This warning branch operates independently of PIR and seat-temperature evidence, but still requires valid IR2 evidence.
+
+Trigger conditions:
+
+- DHT11 measures at least 45 °C for three consecutive valid samples.
+- IR2 has established rear-seat object evidence.
+
+Behavior:
+
+- Red LED flashes.
+- Buzzer sounds continuously.
+- LCD displays `NHIET DO CAO`.
+- Bluetooth notification repeats every 2 seconds.
+
+The overheating warning clears when cabin temperature falls to 42 °C or below, or when monitoring ends.
+
+### Alert Summary
+
+| Level | Trigger | Notification |
+|---|---|---|
+| L1 | IR2 + PIR or IR2 + TEMP | Bluetooth |
+| L2 | IR2 + PIR + TEMP | Red LED, buzzer, LCD, Bluetooth |
+| L3 | IR2 evidence + cabin temperature ≥ 45 °C for 3 samples | Flashing red LED, continuous buzzer, LCD, Bluetooth |
+
+The alert levels are retained during the same monitoring cycle and are cleared when monitoring ends.
+
+## 8. Temperature Processing
+
+Two temperature sensors are used for different purposes.
+
+**DS18B20 – Rear-seat temperature**
+
+- Measures the temperature at the rear-seat sensing point.
+- Provides the seat-temperature input for heated-object detection.
+
+**DHT11 – Cabin temperature**
+
+- Measures cabin environmental temperature.
+- Provides the reference temperature for seat-temperature comparison.
+- Monitors cabin overheating.
+
+The temperature evidence condition is:
+
+```text
+DS18B20 - DHT11 >= 3 °C
+```
+
+Three consecutive valid temperature sample pairs are required before TEMP evidence is accepted.
+
+The temperature sampling interval is 5 seconds.
+
+**Note:** The temperature difference is a heuristic sensor condition, not proof that a human or pet is present. Sensor accuracy, placement, sunlight, and environmental conditions can affect the result.
+
+## 9. Bluetooth Communication
+
+The HC-06 module communicates with the STM32 through USART3.
+
+| Parameter | Value |
+|---|---|
+| Baud rate | 9600 |
+| Data format | 8N1 |
+| Interface | Bluetooth Classic SPP |
+| TX | PB10 → HC-06 RXD |
+| RX | PB11 ← HC-06 TXD |
+
+The firmware sends text notifications when warning levels change.
+
+Example messages:
+
+```text
+CANH BAO L1: co vat nong o ghe sau (IR2+PIR)
+
+CANH BAO L2: vat nong o ghe sau (IR2+PIR+TEMP)
+
+CANH BAO L3: nhiet do khoang cao 46.3C
+```
+
+L1 is sent once per alert event. L2 repeats every 5 seconds, while L3 repeats every 2 seconds.
+
+A mobile phone can receive these messages using a Bluetooth Classic SPP terminal application.
+
+## 10. LCD and LED Status
+
+The LCD is a 16×2 character display.
+
+Typical states include:
+
+| State | LCD Message |
+|---|---|
+| Ready | `SAN SANG` |
+| Monitoring | `DANG GIAM SAT` |
+| Rear door opened | `CUA SAU DA MO` |
+| Door waiting period | `CUA DA DONG` |
+| L2 warning | `VAT NHIET MUC 2` |
+| Cabin overheating | `NHIET DO CAO` |
+| Rear-seat reminder | `Luu y kiem tra` |
+
+LED behavior:
+
+| LED | Meaning |
+|---|---|
+| Green | Ready / normal state |
+| Yellow | Monitoring |
+| Red | Warning |
+
+The red LED flashes during the L3 cabin-overheating warning and remains ON during L2.
+
+## 11. Firmware Configuration
+
+Timing parameters are defined in:
+
+```text
+Core/Inc/app_config.h
+```
+
+Important parameters:
+
+| Parameter | Default |
+|---|---:|
+| `DOOR_CLOSE_WAIT_MS` | 5000 ms |
+| `CHECK_HOLDOFF_MS` | 10000 ms |
+| `DOOR_OPEN_WARN_MS` | 60000 ms |
+| `DRIVER_EMPTY_STABLE_MS` | 2000 ms |
+| `DRIVER_RETURN_STABLE_MS` | 1500 ms |
+| `IR_REAR_STABLE_MS` | 3000 ms |
+| `PIR_WARMUP_MS` | 45000 ms |
+| `TEMP_SAMPLE_PERIOD_MS` | 5000 ms |
+| `SEAT_DELTA_C` | 3.0 °C |
+| `CABIN_HOT_TRIGGER_C` | 45.0 °C |
+| `CABIN_HOT_CLEAR_C` | 42.0 °C |
+
+These parameters can be adjusted for hardware calibration and demonstration.
+
+## 12. Build and Flash
+
+### Development Environment
+
+- STM32CubeIDE
+- STM32CubeMX (configuration reference)
+- STM32F103C8T6 Blue Pill
+- ST-Link programmer
+- USB-UART adapter for serial monitoring
+
+### Build Instructions
+
+1. Open the project `hethonggiamsat_vxl` in STM32CubeIDE.
+2. Select `Debug` or `Release`.
+3. Select **Project → Build Project** or press `Ctrl+B`.
+4. Connect the ST-Link programmer.
+5. Flash the firmware using the existing launch configuration.
+
+**Important:** Do not use Generate Code in STM32CubeMX.
+
+The following files have been manually implemented:
+
+- `Core/Src/main.c`
+- `Core/Src/stm32f1xx_hal_msp.c`
+- `Core/Src/stm32f1xx_it.c`
+
+Regenerating code may overwrite these implementations. In particular, the JTAG remapping configuration in `stm32f1xx_hal_msp.c` releases PB4 for IR2 operation.
+
+The `tests/` directory contains host-side behavioral tests and is not required for the STM32CubeIDE firmware build.
+
+## 13. Demonstration Scenarios
+
+The prototype can be demonstrated using the following scenarios:
+
+1. **System initialization:** Power on the board and verify the initial LCD and LED states.
+2. **Trip sequence:** Press ENGINE ON, ENGINE OFF, then LOCK.
+3. **Rear-seat reminder:** Open and close the rear door, satisfy the IR2 evidence condition, and verify the three-beep reminder.
+4. **Confirmation:** Press PA5 and verify the 10-second holdoff.
+5. **Normal monitoring:** Leave the driver seat empty and verify monitoring starts after the 2-second IR1 condition.
+6. **L1 detection:** Establish IR2 evidence and then introduce PIR or temperature evidence.
+7. **L2 detection:** Establish all three evidence conditions.
+8. **L3 detection:** Raise the cabin temperature above the configured threshold for three consecutive samples.
+9. **System reset:** Press UNLOCK and verify that monitoring and retained alerts are cleared.
+
+## 14. Current Development Status
+
+The firmware includes:
+
+- Engine and lock sequence verification.
+- Driver-seat monitoring.
+- Rear-door event handling.
+- IR2/PIR/temperature evidence processing.
+- Three alert levels.
+- Bluetooth notification.
+- LCD, LED, and buzzer output management.
+- Rear-seat inspection reminder.
+
+**Hardware validation is still required.** The firmware behavior and configuration have been developed, but the original project notes indicate that final measurements on the physical board have not yet been completed.
+
+The following items should be validated on the actual hardware:
+
+- Sensor output polarity and detection range.
+- DHT11 and DS18B20 measurement accuracy.
+- PIR sensitivity and warm-up behavior.
+- Servo movement and mechanical calibration.
+- LCD I²C address and display contrast.
+- Buzzer and LED output behavior.
+- Bluetooth communication reliability.
+
+## 15. Limitations
+
+This project is an educational embedded-system prototype, not a certified automotive safety device.
+
+The current sensor combination uses heuristic evidence to detect potentially hazardous conditions. It cannot guarantee human identification or reliably distinguish every child, pet, or inanimate object under all environmental conditions.
+
+Further development should focus on sensor calibration, false-positive reduction, and validation using more realistic test conditions.
+
+---
+
+<p align="center">
+  <strong>Low-Cost Smart Cabin Guardian</strong><br>
+  Embedded Systems · STM32 · Multi-Sensor Monitoring · Vehicle Safety
+</p>
