@@ -2,8 +2,8 @@
 
 ### A Low-Cost Multi-Sensor System for Child and Pet Left-Behind Detection in Vehicles
 
-<p align="center">
-  <img src="./images/project_overview.png" alt="Low-Cost Smart Cabin Guardian - Vehicle Cutaway Concept" width="100%">
+![Uploading image.png…]()
+
 </p>
 
 <p align="center">
